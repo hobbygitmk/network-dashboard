@@ -5,7 +5,7 @@
  */
 (() => {
   "use strict";
-  const VERSION = "1.2.1";
+  const VERSION = "1.3.0";
   const API = "network_dashboard";
   const ADD_URL = "/config/integrations/integration/network_dashboard";
 
@@ -51,6 +51,7 @@
     left: "M15 5l-7 7 7 7", right: "M9 5l7 7-7 7", fit: "M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5",
     warn: "M12 4L2 20h20zM12 10v5M12 17.500h.01", check: "M5 12l5 5L19 7", trash: "M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13",
     cpu: "M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4", temp: "M10 14V5a2 2 0 0 1 4 0v9a4 4 0 1 1-4 0", bolt: "M13 3L5 14h6l-1 7 8-11h-6z",
+    shield: "M12 3l8 3v6c0 5-3.500 8-8 9-4.500-1-8-4-8-9V6zM9 12l2 2 4-4", alarm: "M12 3l8 3v6c0 5-3.500 8-8 9-4.500-1-8-4-8-9V6ZM12 8v4M12 15.500h.01", info: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18ZM12 11v5M12 8h.01",
     roam: "M4 8h13l-3-3M20 16H7l3 3", table: "M4 5h16v14H4zM4 10h16M4 15h16M10 5v14",
   };
   const icon = (name, size = 20) =>
@@ -98,8 +99,10 @@
   const signalBars = (dbm) => (dbm >= -60 ? 4 : dbm >= -67 ? 3 : dbm >= -75 ? 2 : 1);
   // Was eine Kachel zeigt. link ist die ausgehandelte Funkrate, kein Durchsatz.
   const SOURCES = {
-    wan: ["traffic", "Internet"], port: ["traffic", "Gesamter Verkehr"], lan: ["local", "Lokal"], net: ["inet", "Internet"], link: ["linkrate", "WLAN-Verbindungsrate"],
+    wan: ["traffic", "Internet"], port: ["traffic", "Gesamter Verkehr"], lan: ["local", "Lokal"], net: ["inet", "Internet"], link: ["linkrate", "WLAN-Verbindungsrate"], dns: ["dns", "DNS-Filter"],
   };
+  const share = (part, all) => `${num(all ? (part / all) * 100 : 0, 1)} %`, count = (v) => num(v, 0);
+  const GROUPS = { sys: "System", net: "Internet", fon: "Telefonie", wlan: "WLAN", usb: "USB" };
   const pc = (v) => `${num(v, 0)} %`, watt = (v) => (v >= 1000 ? `${num(v / 1000, 2)} kW` : `${num(v, v < 10 ? 1 : 0)} W`), grad = (v) => `${num(v, 0)} °C`;
   const energy = (wh) => (wh >= 1000 ? `${num(wh / 1000, 2)} kWh` : `${num(wh, wh < 10 ? 1 : 0)} Wh`);
   const STATS = {
@@ -134,8 +137,9 @@
   .btn{display:inline-flex;align-items:center;gap:6px;padding:7px 12px;border:1px solid var(--line);border-radius:8px;background:var(--surface);text-decoration:none;color:var(--ink);white-space:nowrap}
   .btn:hover{background:var(--hover)}.btn.main{background:#1f6fcb;border-color:#1f6fcb;color:#fff}.btn.main:hover{background:#1a60b1}
   .btn.danger{background:var(--bad);border-color:var(--bad);color:#fff}.btn.icon{padding:7px}.btn:disabled{opacity:.4;cursor:default}
-  .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:0;padding:12px 18px 14px}
+  .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(138px,1fr));gap:0;padding:12px 18px 14px}
   .kpi{padding:4px 16px 4px 0}.kpi small{color:var(--ink2);display:flex;gap:5px;align-items:center}
+  button.kpi{border-radius:8px;display:block;align-self:start}button.kpi:hover b{color:var(--down)}
   .kpi b{font-size:21px;font-weight:600;display:block;font-variant-numeric:tabular-nums}
   .meter{height:4px;border-radius:2px;background:var(--line);margin-top:5px;max-width:170px;overflow:hidden}.meter i{display:block;height:100%;border-radius:2px}
   .dot{width:9px;height:9px;border-radius:50%;background:var(--good);flex:none;display:inline-block}.dot.off{background:var(--bad)}.dot.idle{background:var(--ink2)}
@@ -210,8 +214,12 @@
   .track button{position:absolute;top:0;height:22px;border-radius:4px;overflow:hidden;border-right:2px solid var(--surface)}
   .axis{display:flex;justify-content:space-between;color:var(--ink2);font-size:11px}
   .log{list-style:none;margin:0;padding:0}.log li{display:flex;gap:10px;padding:7px 0;border-bottom:1px solid var(--line);align-items:center}.log time{color:var(--ink2);white-space:nowrap;font-variant-numeric:tabular-nums}
+  .msgs{list-style:none;margin:0;padding:0}.msgs li{display:grid;grid-template-columns:62px 18px minmax(90px,150px) 1fr;gap:10px;padding:8px 0;border-bottom:1px solid var(--line);align-items:start}
+  .msgs li.day{display:block;padding:14px 0 6px;font-weight:600}.msgs time{color:var(--ink2);font-variant-numeric:tabular-nums}.msgs .src{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500}
+  .msgs p{margin:0;overflow-wrap:anywhere}.msgs p button{color:var(--down)}.msgs small{color:var(--ink2);margin-left:6px;white-space:nowrap}.msgs .ic{margin-top:1px;color:var(--wire)}.msgs .warn .ic{color:var(--warn)}.msgs .bad .ic{color:var(--bad)}
+  .msgs.slim li:not(.day){grid-template-columns:auto 18px 1fr}.msgs.slim .src{display:none}
   .sig{display:inline-flex;gap:1.500px;align-items:flex-end;height:11px}.sig i{width:3px;background:var(--wire);border-radius:1px}.sig i.on{background:var(--ink)}
-  @media (max-width:720px){.kpi b{font-size:18px}.kpis{grid-template-columns:1fr 1fr}.hide-s{display:none}.lane{grid-template-columns:90px 1fr}}
+  @media (max-width:720px){.kpi b{font-size:18px}.kpis{grid-template-columns:1fr 1fr}.hide-s{display:none}.lane{grid-template-columns:90px 1fr}.msgs li:not(.day){grid-template-columns:46px 18px 1fr;row-gap:2px}.msgs .src{grid-column:3}.msgs p{grid-column:3}.msgs.slim p{grid-column:auto}}
   `;
 
   const signal = (dbm) => {
@@ -235,6 +243,8 @@
       return use ? { series: [["down", "var(--down)", "Verbrauch"]], val: (r) => r.down / 360000, fmt: energy, bars: true }
         : { series: [["down", "var(--down)", label]], val: (r) => r.down / Math.max(1, r.up) / 100, fmt, top: fmt === pc ? 100 : 0, peak: (r) => fmt(r.peak_down / 100) };
     }
+    if (src.kind === "dns") return mode === "amount" ? { series: [["down", "var(--down)", "Alle Anfragen"], ["up", "var(--up)", "Geblockt"]], val: (r, k) => r[k], fmt: count, bars: true }
+      : { series: [["up", "var(--down)", "Geblockt"]], val: (r) => (r.down ? (r.up / r.down) * 100 : 0), fmt: (v) => `${num(v, 1)} %` };
     if (src.kind === "link") return { series: TRAFFIC, val: (r, k) => r[`peak_${k}`], fmt: rate };
     if (mode === "amount") return { series: TRAFFIC, val: (r, k) => r[k], fmt: bytes, bars: true, peak: src.minus ? null : (r) => `${rate(r.peak_down)} / ${rate(r.peak_up)}` };
     return { series: TRAFFIC, val: (r, k, sec) => (r[k] * 8) / sec, fmt: rate, peak: src.minus ? null : (r) => `${rate(r.peak_down)} / ${rate(r.peak_up)}` };
@@ -331,6 +341,7 @@
       this.list = { q: "", filter: "all", sort: "name", dir: 1 };
       this.roam = { hours: 24, only: true };
       this.hist = {};
+      this.logs = { level: "all", device: "", q: "" };
       this.lens = "traffic";
       this.width = 0;
     }
@@ -443,10 +454,13 @@
         return;
       }
       this.renderKpis();
-      e.tabs.replaceChildren(...Object.entries(TABS).map(([id, label]) =>
+      const tabs = Object.entries(TABS).filter(([id]) => id !== "logs" || (this.admin && this.data.logs));
+      if (!tabs.some(([id]) => id === this.tab)) this.tab = "map";
+      e.tabs.replaceChildren(...tabs.map(([id, label]) =>
         h("button", { role: "tab", "aria-selected": String(this.tab === id), onclick: () => { this.tab = id; this.selected = null; this.render(); } }, label)));
       const typing = this.shadowRoot.activeElement?.matches("input,select");
       if (live && this.tab === "history") this.explorer?.refresh();
+      if (live && this.tab === "logs") this.logView?.refresh();
       if (!live || this.tab === "map" || (this.tab === "list" && !typing)) this[`view_${this.tab}`](live);
       if (this.selected && !(live && (this.editing || typing))) this.renderDrawer(live);
       e.drawer.hidden = !this.selected;
@@ -474,9 +488,14 @@
         flow("down", "down", "Download"), flow("up", "up", "Upload"),
         h("div", { class: "kpi" }, h("small", {}, icon("device", 14), "Endgeräte online"), h("b", {}, clients.length), h("small", {}, `${wlan} WLAN, ${clients.length - wlan} LAN`)),
         h("div", { class: "kpi" }, h("small", {}, icon("switch", 14), "Netzwerkgeräte"), h("b", {}, `${infra.length - bad} von ${infra.length}`),
-          h("small", {}, h("span", { class: `dot ${bad ? "off" : ""}` }), bad ? `${bad} nicht erreichbar` : "alle erreichbar")), this.powerKpi(infra) || "");
+          h("small", {}, h("span", { class: `dot ${bad ? "off" : ""}` }), bad ? `${bad} nicht erreichbar` : "alle erreichbar")), this.powerKpi(infra) || "", this.dnsKpi() || "");
     }
 
+    dnsKpi() {
+      const n = this.data.nodes.find((m) => m.dns?.enabled);
+      return n ? h("button", { class: "kpi", title: "DNS-Filter öffnen", onclick: () => { this.histState("drawer").pick = "dns"; this.select(n.id); } }, h("small", {}, icon("shield", 14), "DNS geblockt"),
+        h("b", {}, share(n.dns.blocked, n.dns.total)), h("small", {}, `${count(n.dns.blocked)} von ${count(n.dns.total)}`)) : null;
+    }
     powerKpi(infra) {
       const seen = new Set();
       let sum = 0, known = 0;
@@ -785,11 +804,67 @@
       return h("li", {}, icon({ roam: "roam", band: "wifi", join: "check", leave: "close", seen: "device" }[e.type], 16), h("div", { class: "t", style: { "white-space": "normal" } }, name && h("strong", {}, name, ": "), text), h("time", {}, stamp(e.ts)));
     }
 
+    // ------------------------------------------------------------ Protokoll
+    view_logs() {
+      const o = this.logs, tiles = h("div", { class: "tiles", style: { "margin-top": 0, "margin-bottom": "12px" } }), list = h("ul", { class: "msgs" }), foot = h("div"), panel = h("div", { class: "panel" }, list, foot), notes = h("div");
+      const infra = this.data.nodes.filter((n) => n.kind !== "client" && n.configured !== false).sort((a, b) => a.name.localeCompare(b.name, LOC));
+      let rows = [], rev = null, token, more = false, timer;
+      const draw = (day) => {
+        if (day) tiles.replaceChildren(...[["all", "Meldungen", day.all, ""], ["warn", "Auffällig", day.warn, "var(--warn)"], ["security", "Sicherheit", day.security, "var(--bad)"]].map(([id, label, n, color]) =>
+          h("button", { class: "tile", "data-level": id, "aria-pressed": String(o.level === id), onclick: () => { o.level = id; load(); } }, h("small", {}, `${label}, 24 Std`), h("b", { style: n && color ? { "border-left": `3px solid ${color}`, "padding-left": "7px" } : {} }, count(n)))));
+        list.replaceChildren(...this.logRows(rows));
+        foot.replaceChildren(!rows.length ? h("div", { class: "empty" }, o.q || o.level !== "all" || o.device ? "Keine passenden Meldungen." : "Noch keine Meldungen empfangen.")
+          : more ? h("button", { class: "btn", style: { "margin-top": "12px" }, onclick: () => load(true) }, "Ältere anzeigen") : "");
+        const l = this.data.logs, names = l.denied.map((id) => this.byId.get(id)?.name).filter(Boolean).join(", ");
+        const text = { waiting: "Syslog ist eingeschaltet, aber noch kein Switch hat eine Meldung geschickt.", error: "Der Syslog-Port ist belegt. In den Optionen der Integration einen anderen eintragen.", none: "Meldungen der Switches kommen per Syslog. Einschalten: Optionen der Integration, „Syslog-Empfang“, und auf dem Switch diese Home-Assistant-Adresse eintragen." }[l.syslog || "none"];
+        const switches = infra.some((n) => n.kind === "switch");
+        notes.replaceChildren(...[names && `Keine Berechtigung für das Protokoll von ${names}. Der Benutzer braucht das Recht „FRITZ!Box-Einstellungen“.`, switches && text].filter(Boolean).map((t) => h("div", { class: "note", style: { background: "var(--surface)", "margin-bottom": "12px" } }, icon("info", 18), h("div", {}, t))));
+      };
+      const load = async (older = false) => {
+        const mine = (token = {}), last = rows[rows.length - 1];
+        rev = this.data.logs.rev;
+        try {
+          const res = await this.ws("logs", { level: o.level, query: o.q, limit: 100, ...(o.device ? { device: o.device } : {}), ...(older && last ? { before: [last.ts, last.id] } : {}) });
+          if (mine !== token || this.tab !== "logs") return;
+          rows = older ? [...rows, ...res.rows] : res.rows;
+          more = res.more;
+          const level = this.shadowRoot.activeElement?.dataset?.level;
+          draw(res.day);
+          if (level) tiles.querySelector(`[data-level="${level}"]`)?.focus({ preventScroll: true });
+        } catch (err) { if (mine === token) list.replaceChildren(h("li", { class: "day" }, `Keine Daten: ${err.message || err.code}`)); }
+      };
+      const search = h("input", { type: "search", placeholder: "Text suchen", "aria-label": "Protokoll durchsuchen", maxlength: 100, value: o.q, oninput: (e) => { o.q = e.target.value.trim(); clearTimeout(timer); timer = setTimeout(load, 300); } });
+      const device = h("select", { "aria-label": "Gerät", onchange: (e) => { o.device = e.target.value; load(); } }, h("option", { value: "" }, "Alle Geräte"), infra.map((n) => h("option", { value: n.id }, n.name)));
+      device.value = o.device;
+      this.$.body.replaceChildren(h("div", { class: "pad" }, tiles, h("div", { class: "tools" }, search, device), notes, panel));
+      // Nachgeladene ältere Meldungen bleiben stehen, bis neu gefiltert wird
+      this.logView = { refresh: () => { if (this.data.logs.rev !== rev && rows.length <= 100) load(); } };
+      load();
+    }
+    logRows(rows, slim) {
+      let last = "";
+      const node = new Map(this.data.nodes.flatMap((n) => [[n.ip, n], [n.mac, n]]).filter(([k]) => k));
+      const linked = (text) => text.split(/(\b(?:\d{1,3}\.){3}\d{1,3}\b|\b(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}\b)/).map((part, i) => {
+        const n = i % 2 && node.get(part.toLowerCase().replaceAll("-", ":"));
+        return n ? h("button", { title: `${n.name} öffnen`, onclick: () => this.select(n.id) }, text.includes(n.name) ? part : `${part} (${n.name})`) : part;
+      });
+      return rows.flatMap((r) => {
+        const src = this.byId.get(r.device), today = day(r.ts, { weekday: "long", day: "numeric", month: "long", year: "numeric" }), out = [];
+        if (!slim && today !== last) out.push(h("li", { class: "day" }, (last = today)));
+        const why = r.security ? "sicherheitsrelevant" : { bad: "schwerer Fehler", warn: "auffällig", info: "Information" }[r.level];
+        out.push(h("li", { class: r.level }, h("time", { title: stamp(r.ts) }, slim ? `${day(r.ts, { day: "2-digit", month: "2-digit" })} ${clock(r.ts)}` : clock(r.ts)), h("span", { title: why, role: "img", "aria-label": why }, icon(r.security ? "alarm" : r.level === "info" ? "info" : "warn", 17)),
+          src ? h("button", { class: "src", title: src.name, onclick: () => this.select(src.id) }, src.name) : h("span", { class: "src" }, r.device ? "Entferntes Gerät" : "Netzwerk"),
+          h("p", {}, linked(r.text), r.count > 1 && h("small", {}, `${count(r.count)}-mal`), r.grp && h("small", {}, GROUPS[r.grp] || r.grp))));
+        return out;
+      });
+    }
+
     // -------------------------------------------------------------- Verlauf
     // Alle Messwerte eines Knotens als Kacheln
     tiles(n) {
       const l = n.link || {}, own = n.custom?.labels || {};
       const flows = (n.sources || []).map((q) => {
+        if (q.kind === "dns") return { ...q, id: "dns", label: own.dns || "DNS geblockt", text: [share(q.up, q.down), `${count(q.up)} Anfragen`], part: null, color: "" };
         const [id, label] = SOURCES[q.kind], max = q.kind === "link" ? l.max_down : q.kind === "wan" ? n.wan?.max_down : 0;
         return { ...q, id, label: own[id] || label, text: q.down != null ? [`↓ ${rate(q.down)}`, `↑ ${rate(q.up)}`] : ["–"], part: max && q.down != null ? q.down / max : null, color: "var(--down)" };
       });
@@ -798,9 +873,10 @@
         return { id: m, stat: m, key: n.stats[m].key, label: own[m] || label, text: [v != null ? fmt(v) : "–"], part: v != null && fmt === pc ? v / 100 : null, color: v != null ? level(m, v) : "" };
       })];
     }
+    histState(id) { return (this.hist[id] ||= { period: "day", offset: 0, mode: null, table: false, pick: null }); }
     // Kacheln plus Verlauf der angeklickten Kachel. refresh() zeigt neue Messwerte.
     explore(box, node, id) {
-      const st = (this.hist[id] ||= { period: "day", offset: 0, mode: null, table: false, pick: null }), grid = h("div", { class: "tiles" }), chartBox = h("div");
+      const st = this.histState(id), grid = h("div", { class: "tiles" }), chartBox = h("div");
       let current = null;
       const pick = (q, n) => { current = q; chartBox.replaceChildren(h("h3", {}, `Verlauf: ${q.label}`)); this.history(chartBox, n, q, st); };
       const refresh = () => {
@@ -826,10 +902,10 @@
         return { day: day(a, { weekday: "long", ...f }), week: `${day(a, { day: "numeric", month: "short" })} bis ${day(b, f)}`, month: day(a, { month: "long", year: "numeric" }), year: String(new Date(a * 1000).getFullYear()), total: `seit ${day(a, f)}` }[data.period];
       };
       const draw = () => {
-        const link = source.kind === "link", plain = link || (source.stat && source.stat !== "power"), mode = plain ? "rate" : st.mode || (["day", "week"].includes(st.period) ? "rate" : "amount");
+        const link = source.kind === "link", dns = source.kind === "dns", plain = link || (source.stat && source.stat !== "power"), mode = plain ? "rate" : st.mode || (dns || ["day", "week"].includes(st.period) ? "rate" : "amount");
         bar.replaceChildren(
           h("div", { class: "tools" }, this.seg(PERIODS, st.period, (v) => { st.period = v; st.offset = 0; st.mode = null; load(); }),
-          !plain && this.seg(source.stat ? { rate: "Leistung", amount: "Verbrauch" } : { rate: "Durchsatz", amount: "Menge" }, mode, (v) => { st.mode = v; draw(); })),
+          !plain && this.seg(dns ? { rate: "Anteil", amount: "Anfragen" } : source.stat ? { rate: "Leistung", amount: "Verbrauch" } : { rate: "Durchsatz", amount: "Menge" }, mode, (v) => { st.mode = v; draw(); })),
           h("div", { class: "tools" }, st.period !== "total" && h("button", { class: "btn icon", "aria-label": "Früher", onclick: () => { st.offset--; load(); } }, icon("left", 16)),
             h("strong", {}, label()), st.period !== "total" && h("button", { class: "btn icon", "aria-label": "Später", disabled: st.offset >= 0, onclick: () => { st.offset++; load(); } }, icon("right", 16)),
             h("button", { class: "btn icon", "aria-label": "Als Tabelle", "aria-pressed": String(st.table), onclick: () => { st.table = !st.table; draw(); } }, icon("table", 16))));
@@ -839,9 +915,10 @@
         const spec = specOf(source, mode), kpi = (label, value) => h("div", {}, h("small", {}, label), h("b", {}, value)), top = (k) => Math.max(...view.rows.map((r) => r[`peak_${k}`]));
         const hint = (text) => h("p", { style: { color: "var(--ink2)", "font-size": "12px" } }, text), fmt = source.stat && STATS[source.stat][1];
         const sums = link ? hint("Höchste Verbindungsrate je Abschnitt. Sie zeigt, wie schnell die Funkverbindung wäre, nicht was übertragen wurde.")
+          : dns ? h("div", { class: "sum" }, kpi("Geblockt", share(data.total_up, data.total_down)), kpi("Geblockte Anfragen", count(data.total_up)), kpi("Alle Anfragen", count(data.total_down)))
           : source.stat ? h("div", { class: "sum" }, kpi("Durchschnitt", fmt(data.total_down / Math.max(1, data.total_up) / 100)), kpi("Höchstwert", view.rows.length ? fmt(top("down") / 100) : "–"), source.stat === "power" ? kpi("Verbrauch", energy(data.total_down / 360000)) : null)
           : h("div", { class: "sum" }, kpi("Empfangen", bytes(data[`total_${down}`])), kpi("Gesendet", bytes(data[`total_${up}`])), source.minus || !view.rows.length ? null : kpi("Spitze ↓ / ↑", `${rate(top("down"))} / ${rate(top("up"))}`));
-        const note = source.minus ? hint("Portzähler minus Internetverkehr, ungefähr. Nur Zeiten, in denen beides erfasst wurde.") : source.kind === "lan" ? hint(this.localText()) : "";
+        const note = source.minus ? hint("Portzähler minus Internetverkehr, ungefähr. Nur Zeiten, in denen beides erfasst wurde.") : source.kind === "lan" ? hint(this.localText()) : dns ? hint("Die Kachel zählt seit dem letzten Neustart der FRITZ!Box, der Verlauf seit Beginn der Aufzeichnung.") : "";
         if (!view.rows.length) { out.replaceChildren(h("div", { class: "empty" }, "Für diesen Zeitraum sind keine Werte gespeichert.", source.kind === "net" && this.monitorText(n) ? h("p", {}, this.monitorText(n)) : ""), note); return; }
         const c = chart(view, out.clientWidth || 400, spec);
         out.replaceChildren(sums, note, spec.series.length > 1 ? h("div", { class: "legend" }, spec.series.map(([, color, label]) => h("span", {}, h("i", { style: { background: color } }), label))) : "", st.table
@@ -886,7 +963,7 @@
     }
     storage(panel, info, done) {
       const o = info.options, keep = (d) => (d ? `${d} Tage` : "unbegrenzt");
-      const rows = [["t5m", "5-Minuten-Werte", o.keep_5m_days], ["t1h", "Stundenwerte", o.keep_1h_days], ["t1d", "Tageswerte", o.keep_1d_days], ["events", "Anmeldungen und Roaming", o.keep_events_days]];
+      const rows = [["t5m", "5-Minuten-Werte", o.keep_5m_days], ["t1h", "Stundenwerte", o.keep_1h_days], ["t1d", "Tageswerte", o.keep_1d_days], ["events", "Anmeldungen und Roaming", o.keep_events_days], ["logs", "Protokolle", o.keep_logs_days]];
       const what = h("select", { "aria-label": "Umfang" }, h("option", { value: "" }, "Alle Komponenten"), [...this.data.nodes].sort((a, b) => a.name.localeCompare(b.name, LOC)).map((n) => h("option", { value: n.id }, n.name)));
       const tier = h("select", { "aria-label": "Datenart" }, h("option", { value: "" }, "Alle Daten"), rows.map(([id, l]) => h("option", { value: id }, l)));
       const age = h("select", { "aria-label": "Alter" }, [[365, "älter als 1 Jahr"], [90, "älter als 90 Tage"], [30, "älter als 30 Tage"], [7, "älter als 7 Tage"], [0, "gesamter Zeitraum"]].map(([v, l]) => h("option", { value: v }, l)));
@@ -939,6 +1016,7 @@
         if (w.noise_down != null) add("wan_noise", "Störabstand ↓ / ↑", `${num(w.noise_down)} / ${num(w.noise_up)} dB`);
         if (w.attenuation_down != null) add("wan_att", "Leitungsdämpfung ↓ / ↑", `${num(w.attenuation_down)} / ${num(w.attenuation_up)} dB`);
       }
+      if (n.dns) add("dns_state", "DNS-Filter", n.dns.enabled ? `eingeschaltet, ${count(n.dns.lists.filter((l) => l.enabled).length)} Listen` : "ausgeschaltet");
       if (n.poe) add("poe", "PoE-Leistung", `${num(n.poe.used)} von ${num(n.poe.max)} W`);
       add("ip", "IP-Adresse", n.ip); add("mac", "MAC-Adresse", n.mac?.toUpperCase());
       add("model", "Modell", n.model); add("vendor", "Hersteller", n.manufacturer); add("firmware", "Firmware", n.firmware); add("serial", "Seriennummer", n.serial);
@@ -996,6 +1074,8 @@
       if (edit) parts.push(...this.sensorInputs(n, inputs));
       else parts.push(this.extra.log);
       if (n.radios?.length) parts.push(h("h3", {}, "WLAN-Netze"), h("ul", { class: "log" }, n.radios.map((r) => h("li", {}, icon("wifi", 16), h("div", { class: "t" }, r.ssid), h("time", {}, [r.band, r.channel && `Kanal ${r.channel}`, r.guest && "Gast"].filter(Boolean).join(", "))))));
+      if (n.dns?.enabled && n.dns.lists.length) parts.push(h("h3", {}, "DNS-Filterlisten"), h("ul", { class: "log" }, n.dns.lists.map((l) => h("li", {}, h("span", { class: `dot ${!l.enabled ? "idle" : l.ready ? "" : "off"}`, title: !l.enabled ? "ausgeschaltet" : l.ready ? "aktiv" : "nicht geladen" }),
+        h("div", { class: "t" }, h("b", {}, l.name || "Ohne Namen"), h("span", {}, l.entries != null ? `${count(l.entries)} Einträge` : "")), h("time", { title: "Letzte Aktualisierung" }, stamp(l.updated))))));
       if (n.ports?.length) parts.push(...this.ports(n, edit, inputs));
       if (edit) parts.push(h("div", { class: "tools", style: { "margin-top": "16px" } }, h("button", { class: "btn main", onclick: save }, "Speichern"), h("button", { class: "btn", onclick: () => { this.editing = false; this.renderDrawer(); } }, "Abbrechen")));
       d.replaceChildren(...parts.filter(Boolean));
@@ -1019,6 +1099,10 @@
       const box = extra.log, hint = n.kind === "client" && n.online && this.monitorText(n);
       extra.view = this.explore(extra.box, n, "drawer");
       if (hint) extra.box.append(h("div", { class: "note" }, icon("warn", 18), h("div", {}, hint)));
+      if (n.kind !== "client" && n.configured !== false && this.admin && this.data.logs) {
+        const list = h("ul", { class: "msgs slim" }), all = h("button", { class: "btn", style: { "margin-top": "10px" }, onclick: () => { this.logs = { level: "all", device: n.id, q: "" }; this.tab = "logs"; this.select(null); } }, "Alle Meldungen");
+        this.ws("logs", { device: n.id, limit: 8 }).then((res) => { if (res.rows.length) { list.replaceChildren(...this.logRows(res.rows, true)); box.append(h("h3", {}, "Protokoll"), list, all); } }).catch(() => {});
+      }
       if (n.kind === "client") {
         const log = h("ul", { class: "log" });
         box.append(h("h3", {}, "Anmeldungen und Roaming, 30 Tage"), log);
@@ -1051,7 +1135,7 @@
       return out;
     }
   }
-  const TABS = { map: "Netzplan", list: "Geräte", roam: "Roaming", history: "Datenverlauf", storage: "Speicher" };
+  const TABS = { map: "Netzplan", list: "Geräte", roam: "Roaming", logs: "Protokoll", history: "Datenverlauf", storage: "Speicher" };
 
   if (!customElements.get("network-dashboard-card")) {
     customElements.define("network-dashboard-card", NetworkDashboardCard);

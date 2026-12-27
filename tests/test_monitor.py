@@ -1,6 +1,6 @@
 """Online-Monitor: Anmeldung, Messpunkte, Fehlerfälle."""
 
-from nd.monitor import MonitorError, OnlineMonitor, answer, parse_online, parse_system
+from nd.monitor import MonitorError, OnlineMonitor, answer, parse_dns, parse_online, parse_system
 from nd.traffic import Meter
 import pytest
 import sim
@@ -52,7 +52,7 @@ def box():
     yield server.server_address[1]
     server.shutdown()
     server.server_close()
-    sim.state["monitor"] = "ok"
+    sim.state["monitor"] = sim.state["dns"] = "ok"
     sim.SIDS.clear()
 
 
@@ -98,3 +98,33 @@ def test_system_values(box):
 def test_system_values_unknown_format():
     assert parse_system(None, None) == {}
     assert parse_system({"cpuutil": {"series": []}, "cputemp": {"series": [[0]]}, "ramusage": 3}, {"drain": []}) == {}
+
+
+def test_dns_filter(box):
+    m = monitor(box)
+    first = m.dns()
+    assert first["enabled"] and first["total"] >= 471979 and first["blocked"] >= 25269
+    assert first["lists"][0]["entries"] == 241370 and first["lists"][0]["ready"]
+    assert m.dns() is first  # Zwischenspeicher
+    m._dns_at = 0
+    sim.SIDS.clear()  # abgelaufene Sitzung meldet dieser Pfad als HTTP 400
+    assert m.dns()["total"] >= first["total"]
+    sim.state["dns"] = "generic"
+    assert monitor(box).dns()["enabled"]
+    sim.state["dns"] = "missing"  # Box ohne DNS-Filter
+    without = monitor(box)
+    assert without.dns() is None and without.poll()["state"] == "ok"
+    assert monitor(1).dns() is None
+    wrong = monitor(box, password="falsch")
+    assert wrong.dns() is None and wrong.poll()["state"] == "auth"
+
+
+def test_dns_format():
+    counts = {"statistics": {"dnsQueryCount": {"blocked": "5", "total": 100.0}}}
+    assert parse_dns({**counts, "enabled": 0, "filterlists": [None, {"name": "x"}]}) == {
+        "enabled": False, "total": 100, "blocked": 5,
+        "lists": [{"name": "x", "entries": None, "updated": None, "ready": True, "enabled": True}],
+    }  # fmt: skip
+    for bad in (None, [], {}, {"statistics": None}, {"statistics": {"dnsQueryCount": {"blocked": None, "total": 1}}}):
+        with pytest.raises(MonitorError):
+            parse_dns(bad)

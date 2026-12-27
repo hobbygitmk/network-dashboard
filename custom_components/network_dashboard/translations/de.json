@@ -21,13 +21,17 @@
           "keep_1h_days": "Stundenwerte behalten",
           "keep_1d_days": "Tageswerte behalten",
           "keep_events_days": "Anmeldungen und Roaming behalten",
+          "keep_logs_days": "Protokolle behalten",
           "max_mb": "Größengrenze für den Verlauf",
-          "sflow_port": "sFlow-Empfang, UDP-Port"
+          "sflow_port": "sFlow-Empfang, UDP-Port",
+          "syslog_port": "Syslog-Empfang, UDP-Port"
         },
         "data_description": {
           "keep_1d_days": "0 = unbegrenzt",
+          "keep_logs_days": "Meldungen der FRITZ!-Geräte und Switches. 0 = keine Protokolle erfassen.",
           "max_mb": "0 = keine Grenze. Darüber werden zuerst die ältesten 5-Minuten-, dann Stundenwerte gelöscht. Tageswerte bleiben.",
-          "sflow_port": "0 = aus, üblich ist 6343. Damit misst ein Switch mit sFlow den lokalen Datenverkehr je Gerät, auch für WLAN."
+          "sflow_port": "0 = aus, üblich ist 6343. Damit misst ein Switch mit sFlow den lokalen Datenverkehr je Gerät, auch für WLAN.",
+          "syslog_port": "0 = aus, üblich ist 514. Dorthin schicken Switches ihre Meldungen."
         }
       }
     }
@@ -155,7 +159,7 @@
   "services": {
     "purge_history": {
       "name": "Verlauf löschen",
-      "description": "Löscht gespeicherte Durchsatzwerte, Anmeldungen und Roaming.",
+      "description": "Löscht gespeicherte Durchsatzwerte, Anmeldungen, Roaming und Protokolle.",
       "fields": {
         "older_than_days": {
           "name": "Älter als",

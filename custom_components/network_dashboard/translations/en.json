@@ -21,13 +21,17 @@
           "keep_1h_days": "Keep hourly values",
           "keep_1d_days": "Keep daily values",
           "keep_events_days": "Keep logins and roaming",
+          "keep_logs_days": "Keep logs",
           "max_mb": "History size limit",
-          "sflow_port": "sFlow receiver, UDP port"
+          "sflow_port": "sFlow receiver, UDP port",
+          "syslog_port": "Syslog receiver, UDP port"
         },
         "data_description": {
           "keep_1d_days": "0 = unlimited",
+          "keep_logs_days": "Messages from FRITZ! devices and switches. 0 = do not collect logs.",
           "max_mb": "0 = no limit. Above it, the oldest 5-minute values go first, then hourly values. Daily values stay.",
-          "sflow_port": "0 = off, 6343 is common. Lets a switch with sFlow measure local traffic per device, including Wi-Fi."
+          "sflow_port": "0 = off, 6343 is common. Lets a switch with sFlow measure local traffic per device, including Wi-Fi.",
+          "syslog_port": "0 = off, 514 is common. Switches send their messages there."
         }
       }
     }
@@ -155,7 +159,7 @@
   "services": {
     "purge_history": {
       "name": "Purge history",
-      "description": "Deletes stored throughput, logins and roaming.",
+      "description": "Deletes stored throughput, logins, roaming and logs.",
       "fields": {
         "older_than_days": {
           "name": "Older than",

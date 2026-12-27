@@ -29,6 +29,7 @@ from pysnmp.smi.instrum import AbstractMibInstrumController
 FRITZ_PORT, REPEATER_PORT = 49500, 49501
 SMALL_PORT, POE_PORT = 16101, 16102
 SFLOW_PORT = 16343  # dorthin schickt der simulierte Switch seine Stichproben
+SYSLOG_PORT = 16514
 USER, PASSWORD = "test-user", "test-pass"
 V3_USER, V3_AUTH, V3_PRIV = "monitor", "test-auth-1", "test-priv-1"
 V3_DES = "monitor-des"  # gleiche Passwörter, aber DES
@@ -53,7 +54,7 @@ WIFI = {
 SMALL_WIRED = {20: ("NAS", 2), 21: ("Fernseher", 3), 22: ("Spielkonsole", 4)}
 POE_WIRED = {30: ("Kamera-Einfahrt", 2), 31: ("Kamera-Garten", 3), 32: ("Homeassistant", 5),
              33: ("Drucker", 7), 34: ("PC-Buero", 9), 35: ("VM-Test", 9)}  # fmt: skip
-state = {"roam_to": None, "offline": set(), "dead": set(), "monitor": "ok"}
+state = {"roam_to": None, "offline": set(), "dead": set(), "monitor": "ok", "dns": "ok", "log": "xml"}
 # Online-Monitor: Nummer -> mittlere Rate (Byte/s). Saugroboter (5) wird nicht aufgezeichnet.
 MONITORED = {1: 900_000, 2: 2_500_000, 3: 400_000, 4: 6_000_000, 6: 0, 7: 200, 20: 1_500_000, 21: 3_000_000}
 SAMPLE, WINDOW = 5, 60
@@ -185,6 +186,58 @@ def send_sflow() -> None:
             time.sleep(1)
 
 
+SYSLOG = [
+    b"<190> Dec 27 19:00:01 192.168.178.4 00076 ports:  port 9 is now on-line",
+    b"<190> Dec 27 19:00:02 192.168.178.4 00077 ports:  port 7 is now off-line",
+    b"<188> Dec 27 19:00:03 192.168.178.4 00329 FFI:  port 3-Excessive CRC/alignment errors. See help.",
+    b"<188> Dec 27 19:00:04 192.168.178.4 00419 auth:  Invalid user name/password on SSH session User 'gast' is trying to login from 192.168.178.134",
+    b"<13> Jan  1 00:12:09 192.168.178.3-1 TRAPMGR[104]: traputil.c(638) 45 %% Link Up: Unit: 0 Slot: 0 Port: 4",
+]
+
+
+def send_syslog() -> None:
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+        for number in range(10**9):
+            sock.sendto(SYSLOG[number % len(SYSLOG)], ("127.0.0.1", SYSLOG_PORT))
+            time.sleep(7)
+
+
+def device_log(kind: str) -> list[tuple[str, int, str]]:
+    """Gruppe, Alter in s, Text; neueste zuerst."""
+    if kind != "box":
+        return [("wlan", 900, "WLAN-Autokanal: Die WLAN-Kanalbelegung wird auf Basis der aktuellen Umgebung neu bewertet.")]
+    since = time.strftime("%d.%m.%y %H:%M:%S", time.localtime(START - 7200))
+    return [
+        ("sys", 600, "Anmeldung des Benutzers test-user an der FRITZ!Box-Benutzeroberfläche von IP-Adresse 192.168.178.134."),
+        ("sys", 1500, f"Anmeldung des Benutzers admin an der FRITZ!Box-Benutzeroberfläche von IP-Adresse 192.168.178.104 gescheitert (falsches Kennwort). [3 Meldungen seit {since}]"),
+        ("wlan", 1800, f"WLAN-Gerät angemeldet (5 GHz), 1201 Mbit/s, Handy-Anna, IP 192.168.178.101, MAC {mac(1).upper()}."),
+        ("wlan", 2400, "WLAN-Anmeldung ist gescheitert (2,4 GHz): ungültiger WLAN-Schlüssel. MAC-Adresse 02:00:00:00:99:99."),
+        ("net", 40000, "Internetverbindung wurde erfolgreich hergestellt. IP-Adresse: 203.0.113.7."),
+        ("net", 40060, "Internetverbindung wurde getrennt."),
+        ("fon", 90000, "Anmeldung der Internetrufnummer 0000000 war nicht erfolgreich. Ursache: Gegenstelle antwortet nicht."),
+        ("sys", 90100, "<img src=x onerror=alert(1)>"),
+    ]  # fmt: skip
+
+
+def log_text(kind: str, xml: bool) -> str:
+    rows = [(g, time.strftime("%d.%m.%y", time.localtime(START - a)), time.strftime("%H:%M:%S", time.localtime(START - a)), t)
+            for g, a, t in device_log(kind)]  # fmt: skip
+    if not xml:
+        return "\n".join(f"{d} {c} {t}" for _, d, c, t in rows)
+    return "<DeviceLog><!-- filter :all-->" + "".join(
+        f"<Event><id>1</id><group>{g}</group><date>{d}</date><time>{c}</time><msg>{t.replace('<', '&lt;')}</msg></Event>" for g, d, c, t in rows
+    ) + "</DeviceLog>"
+
+
+def dns_filter() -> dict:
+    total = 471_979 + int((time.time() - START) * 3)
+    lists = [("Werbung und Tracking", 241370), ("Schadsoftware", 867805)]
+    return {"enabled": 1, "statistics": {"dnsQueryCount": {"blocked": 25_269 + int((time.time() - START) / 5), "total": total}},
+            "filterlists": [{"UID": f"l{i}", "name": n, "url": "https://example.invalid/l.txt", "enabled": 1,
+                             "status": {"isReady": 1, "entryCount": c, "lastSuccessfulUpdateTimestamp": int(START) - 82800}}
+                            for i, (n, c) in enumerate(lists)], "domains": [], "clients": [], "profiles": []}  # fmt: skip
+
+
 def host_xml() -> str:
     rows = [("fritz.repeater", REP, "192.168.178.2", "Ethernet"),
             ("switch-poe", POE, "192.168.178.4", "Ethernet")]  # fmt: skip
@@ -209,7 +262,9 @@ def fritz_api(kind: str) -> dict:
         ("dslforum-org", "DeviceInfo", 1): {"GetInfo": {
             "NewManufacturerName": "AVM", "NewModelName": "Simulierte Box" if kind == "box" else "Simulierter Repeater",
             "NewSoftwareVersion": "8.25", "NewSerialNumber": (BOX if kind == "box" else REP).replace(":", "").upper(),
-            "NewUpTime": int(time.time() - START) + 500000}},
+            "NewUpTime": int(time.time() - START) + 500000},
+            "GetDeviceLog": {"NewDeviceLog": log_text(kind, False).replace("<", "&lt;")},
+            **({"X_AVM-DE_GetDeviceLogPath": {"NewDeviceLogPath": "/devicelog.lua?sid=1"}} if state["log"] == "xml" else {})},
         ("dslforum-org", "LANEthernetInterfaceConfig", 1): {
             "GetInfo": {"NewStatus": "Up", "NewMACAddress": BOX if kind == "box" else REP},
             "GetStatistics": {"NewBytesSent": int(wave(1, 5e6, 90e6)) % 2**32, "NewBytesReceived": int(wave(3, 1e6, 30e6)) % 2**32}},
@@ -266,6 +321,14 @@ def make_fritz(kind: str, port: int) -> ThreadingHTTPServer:
                     return self.reply("", 403)
                 body = [{"id": "0", "sampleInterval": SAMPLE * 1000}] if path.endswith("subsets") else online_monitor()
                 return self.reply(json.dumps(body), ctype="application/json")
+            if path in ("/api/v0/beta/dnsfilter", "/api/v0/generic/dnsfilter") and kind == "box":
+                if self.headers.get("Authorization", "").removeprefix("AVM-SID ") not in SIDS:
+                    return self.reply('[{"code": 3001, "message": "permission denied"}]', 400, ctype="application/json")
+                if state["dns"] != "ok" and "beta" in path or state["dns"] == "missing":
+                    return self.reply('[{"code": 3002, "message": "permission denied"}]', 400, ctype="application/json")
+                return self.reply(json.dumps(dns_filter()), ctype="application/json")
+            if path == "/devicelog.lua":
+                return self.reply(log_text(kind, True))
             api = fritz_api(kind)
             for file, vendor in (("/tr64desc.xml", "dslforum-org"), ("/igddesc.xml", "schemas-upnp-org")):
                 if path == file:
@@ -506,6 +569,7 @@ def start() -> list:
 async def main() -> None:
     start()
     threading.Thread(target=send_sflow, daemon=True).start()
+    threading.Thread(target=send_syslog, daemon=True).start()
     print("Simulation läuft", flush=True)
     await asyncio.Event().wait()
 

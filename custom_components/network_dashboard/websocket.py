@@ -29,7 +29,7 @@ def get_hub(hass: HomeAssistant) -> Hub | None:
 @callback
 def async_register(hass: HomeAssistant) -> None:
     """Befehle anmelden."""
-    for command in (ws_subscribe, ws_history, ws_events, ws_storage, ws_purge, ws_override):
+    for command in (ws_subscribe, ws_history, ws_events, ws_logs, ws_storage, ws_purge, ws_override):
         websocket_api.async_register_command(hass, command)
 
 
@@ -94,6 +94,36 @@ async def ws_events(hass: HomeAssistant, connection: Any, msg: dict[str, Any]) -
     connection.send_result(msg["id"], {"since": since, "events": events})
 
 
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/logs",
+        vol.Optional("device"): vol.All(str, vol.Length(max=100)),
+        vol.Optional("level", default="all"): vol.In(("all", "warn", "security")),
+        vol.Optional("query", default=""): vol.All(str, vol.Length(max=100)),
+        vol.Optional("before"): vol.All([int], vol.Length(min=2, max=2)),
+        vol.Optional("limit", default=100): vol.All(int, vol.Range(min=1, max=500)),
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_logs(hass: HomeAssistant, connection: Any, msg: dict[str, Any]) -> None:
+    """Protokolle der Geräte; sie enthalten Anmeldenamen und Rufnummern, daher nur für Admins."""
+    if (hub := _hub(hass, connection, msg)) is None:
+        return
+    await hub.flush()
+    before = msg.get("before")
+    result = await hass.async_add_executor_job(
+        lambda: hub.store.logs(
+            device=msg.get("device"),
+            level=msg["level"],
+            query=msg["query"],
+            before=(before[0], before[1]) if before else None,
+            limit=msg["limit"],
+        )
+    )
+    connection.send_result(msg["id"], result)
+
+
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/storage"})
 @websocket_api.async_response
 async def ws_storage(hass: HomeAssistant, connection: Any, msg: dict[str, Any]) -> None:
@@ -109,7 +139,7 @@ async def ws_storage(hass: HomeAssistant, connection: Any, msg: dict[str, Any]) 
         vol.Required("type"): f"{DOMAIN}/purge",
         vol.Optional("older_than_days", default=0): vol.All(int, vol.Range(min=0)),
         vol.Optional("node"): str,
-        vol.Optional("tiers"): [vol.In([*TIERS, "events"])],
+        vol.Optional("tiers"): [vol.In([*TIERS, "events", "logs"])],
     }
 )
 @websocket_api.require_admin

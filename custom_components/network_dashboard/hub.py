@@ -26,9 +26,11 @@ from .const import (
     CONF_KEEP_1H,
     CONF_KEEP_5M,
     CONF_KEEP_EVENTS,
+    CONF_KEEP_LOGS,
     CONF_MAX_MB,
     CONF_ROLE,
     CONF_SFLOW,
+    CONF_SYSLOG,
     DB_FILE,
     DEFAULTS,
     DOMAIN,
@@ -36,6 +38,7 @@ from .const import (
     SUBENTRY_DEVICE,
 )
 from .fritz import FritzDriver
+from .logs import LogBook, SyslogReceiver, parse_fritz
 from .models import DeviceData, DriverAuthError, DriverError, norm_mac
 from .sflow import Collector
 from .snmp import SnmpDriver
@@ -62,14 +65,17 @@ def resolve_config(hass: HomeAssistant, data: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _resolve(hosts: set[str]) -> set[str]:
-    """IPv4-Adressen der eingerichteten Geräte (blockiert)."""
-    result = set()
-    for host in hosts:
+def _resolve(hosts: list[tuple[str, str]]) -> dict[str, str]:
+    """IPv4-Adresse -> Gerät aus (Adresse, Gerät); blockiert. Bei Gleichstand gilt der erste."""
+    result: dict[str, str] = {}
+    for host, device in hosts:
         try:
-            result |= {str(a[4][0]) for a in socket.getaddrinfo(host, None, socket.AF_INET)}
+            for item in socket.getaddrinfo(host, None, socket.AF_INET):
+                result.setdefault(str(item[4][0]), device)
         except OSError:
-            _LOGGER.warning("Adresse von %s ist nicht auflösbar, sFlow von dort wird ignoriert", host)
+            _LOGGER.warning(
+                "Adresse von %s ist nicht auflösbar, sFlow und Syslog von dort werden ignoriert", host
+            )
     return result
 
 
@@ -169,6 +175,12 @@ class Hub:
         self._used: dict[str, float] = {}
         self._stat_at: dict[str, float] = {}
         self.sflow: Collector | None = Collector() if self.options[CONF_SFLOW] else None
+        self.book: LogBook | None = LogBook({}) if self.options[CONF_KEEP_LOGS] else None
+        self.syslog: SyslogReceiver | None = (
+            SyslogReceiver(self._syslog) if self.book and self.options[CONF_SYSLOG] else None
+        )
+        for device in self.devices.values():
+            device.config["logs"] = self.book is not None
         self._json: JsonStore[dict[str, Any]] = JsonStore(hass, 1, f"{DOMAIN}.overrides")
         self.overrides: dict[str, dict[str, Any]] = {}
         self._listeners: set[Callable[[], None]] = set()
@@ -185,10 +197,20 @@ class Hub:
         await self.hass.async_add_executor_job(self.store.open)
         self.tracker = Tracker(await self.hass.async_add_executor_job(self.store.clients))
         self.overrides = await self._json.async_load() or {}
-        if self.sflow:
-            hosts = {d.host for d in self.devices.values() if d.host}
-            self.sflow.allowed = await self.hass.async_add_executor_job(_resolve, hosts)
-            await self.sflow.start(int(self.options[CONF_SFLOW]))
+        if self.book:
+            self.book.marks = await self.hass.async_add_executor_job(self.store.log_marks)
+        if self.sflow or self.syslog:
+            # Beides senden nur Switches, deshalb gehen sie bei gleicher Adresse vor.
+            devices = sorted(self.devices.values(), key=lambda d: d.config[CONF_DRIVER] == DRIVER_FRITZ)
+            known = await self.hass.async_add_executor_job(
+                _resolve, [(d.host, d.id) for d in devices if d.host]
+            )
+            if self.sflow:
+                self.sflow.allowed = set(known)
+                await self.sflow.start(int(self.options[CONF_SFLOW]))
+            if self.syslog:
+                self.syslog.allowed = known
+                await self.syslog.start(int(self.options[CONF_SYSLOG]))
         self._unsub.append(
             async_track_time_interval(
                 self.hass, self._tick, timedelta(seconds=self.options[CONF_INTERVAL])
@@ -202,6 +224,8 @@ class Hub:
             self._unsub.pop()()
         if self.sflow:
             self.sflow.stop()
+        if self.syslog:
+            self.syslog.stop()
         await asyncio.gather(*(d.close() for d in self.devices.values()))
         async with self._cycle:
             pass
@@ -209,6 +233,11 @@ class Hub:
             await self.flush()
         finally:
             await self.hass.async_add_executor_job(self.store.close)
+
+    @callback
+    def _syslog(self, device: str, severity: int, group: str, text: str) -> None:
+        if self.book:
+            self.book.message(device, time.time(), text, group, severity)
 
     async def _tick(self, _now: Any) -> None:
         if self._cycle.locked():
@@ -245,6 +274,12 @@ class Hub:
                 self.meter.restore(samples)
                 self.tracker.restore(clients, events)
                 raise
+            if self.book and (rows := self.book.drain()):
+                try:
+                    await self.hass.async_add_executor_job(self.store.write_logs, rows)
+                except Exception:
+                    self.book.restore(rows)
+                    raise
             self._last_flush = time.time()
 
     async def maintain(self) -> None:
@@ -254,6 +289,7 @@ class Hub:
             "t1h": self.options[CONF_KEEP_1H],
             "t1d": self.options[CONF_KEEP_1D],
             "events": self.options[CONF_KEEP_EVENTS],
+            "logs": self.options[CONF_KEEP_LOGS],
         }
         self.trimmed = await self.hass.async_add_executor_job(
             self.store.maintain,
@@ -261,6 +297,8 @@ class Hub:
             int(self.options[CONF_MAX_MB]) * 1024 * 1024,
             int(time.time()),
         )
+        if self.book:
+            self.book.marks = await self.hass.async_add_executor_job(self.store.log_marks)
         if self.trimmed:
             _LOGGER.warning(
                 "Der Verlauf hat die Grenze von %s MB erreicht, älteste Feinwerte wurden gelöscht",
@@ -303,6 +341,14 @@ class Hub:
                     data.wan["tx"],
                     bits=data.wan["bits"],
                     uptime=data.uptime,
+                )
+            if self.book and data.log:
+                zone = dt_util.get_default_time_zone()
+                self.book.fritz(device.id, parse_fritz(data.log, zone), time.time())
+            if data.dns and data.dns["enabled"]:
+                # Keine Datenmenge, sondern Anfragen: down = alle, up = geblockte
+                self.meter.feed(
+                    f"dns:{device.id}", data.dns["ts"], data.dns["total"], data.dns["blocked"], uptime=data.uptime
                 )
             if data.monitor:
                 step = data.monitor["step"]
@@ -411,6 +457,7 @@ class Hub:
         else:
             reliable = any(fresh.values()) and all(d.online for d in self.devices.values())
         if reliable:
+            known_macs = set(self.tracker.clients)
             self.tracker.update(
                 now,
                 {
@@ -426,6 +473,12 @@ class Hub:
                     for c in clients.values()
                 },
             )
+
+            if known_macs and self.book:
+                for mac in self.tracker.clients.keys() - known_macs:
+                    new = self.tracker.clients[mac]
+                    parts = [new["name"], new["ip"], mac.upper()]
+                    self.book.message("", now, f"Neues Gerät im Netz: {', '.join(p for p in parts if p)}")
 
         self._feed_local(clients, plan["gateway"], now)
         for node_id, node in nodes.items():
@@ -480,6 +533,11 @@ class Hub:
             "monitor": monitor,
             "sflow": None if not self.sflow else "error" if self.sflow.error
             else "ok" if self.sflow.active else "waiting",
+            "logs": {
+                "rev": self.book.rev,
+                "syslog": self.syslog.state if self.syslog else None,
+                "denied": [d.id for d in self.devices.values() if d.data and d.data.log_denied],
+            } if self.book else None,
             "nodes": result,
         }
         for update in list(self._listeners):
@@ -517,6 +575,12 @@ class Hub:
                 traffic = self._rate(f"port:{node_id}:{link['uplink_port']}", swap=True)
         node["traffic"] = traffic
         node["sources"] = [traffic] if traffic else []
+        if device and device.data and device.online and (dns := device.data.dns):
+            node["dns"] = dns
+            if dns["enabled"]:
+                node["sources"].append(
+                    {"kind": "dns", "key": f"dns:{node_id}", "swap": False, "down": dns["total"], "up": dns["blocked"]}
+                )
 
     def _link_rate(self, node: dict[str, Any], now: int, fresh: bool) -> dict[str, Any] | None:
         """Ausgehandelte Funkrate als eigene Reihe, getrennt vom Durchsatz."""
@@ -625,15 +689,20 @@ class Hub:
             if mac:
                 prefixes = [f"client:{mac}", f"net:{mac}", f"link:{mac}", f"lan:{mac}"]
             else:
-                prefixes = [f"port:{node}", f"wan:{node}"]
+                prefixes = [f"port:{node}", f"wan:{node}", f"dns:{node}"]
                 known = next((n for n in self.snapshot["nodes"] if n["id"] == node), {})
                 if known.get("mac"):
                     prefixes.append(f"link:{known['mac']}")
         if prefixes is not None:
             prefixes.append(f"stat:{node}")
         await self.hass.async_add_executor_job(
-            lambda: self.store.purge(before=before, prefixes=prefixes, tiers=tiers, mac=mac)
+            lambda: self.store.purge(
+                before=before, prefixes=prefixes, tiers=tiers, mac=mac, device=node if node and not mac else None
+            )
         )
+        if self.book:
+            self.book.marks = await self.hass.async_add_executor_job(self.store.log_marks)
+            self.book.rev += 1
         if not node and (tiers is None or "events" in tiers):
             limit = before if before is not None else 1 << 62
             for key in [

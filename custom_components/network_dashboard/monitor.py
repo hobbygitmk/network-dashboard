@@ -122,6 +122,44 @@ def parse_system(eco: Any, energy: Any) -> dict[str, float]:
     return {k: v for k, v in stats.items() if v is not None}
 
 
+def _whole(value: Any) -> int | None:
+    try:
+        return max(0, int(float(value)))
+    except (TypeError, ValueError, OverflowError):
+        return None
+
+
+def parse_dns(raw: Any) -> dict[str, Any]:
+    """DNS-Filter: Zähler seit dem Neustart der Box und die Filterlisten."""
+    try:
+        counts = raw["statistics"]["dnsQueryCount"]
+        total, blocked = _whole(counts["total"]), _whole(counts["blocked"])
+    except (KeyError, TypeError) as err:
+        raise MonitorError("unsupported", "unbekanntes Antwortformat") from err
+    if total is None or blocked is None:
+        raise MonitorError("unsupported", "unbekanntes Antwortformat")
+    lists = []
+    items = raw.get("filterlists")
+    for item in items if isinstance(items, list) else []:
+        if not isinstance(item, dict):
+            continue
+        status = item.get("status") if isinstance(item.get("status"), dict) else {}
+        updated = _whole(status.get("lastSuccessfulUpdateTimestamp"))
+        if updated and updated > 100_000_000_000:  # Millisekunden
+            updated //= 1000
+        lists.append(
+            {
+                "name": str(item.get("name") or "")[:120],
+                "entries": _whole(status.get("entryCount")),
+                "updated": updated or None,
+                "ready": str(status.get("isReady", True)).lower() not in ("0", "false"),
+                "enabled": str(item.get("enabled", True)).lower() not in ("0", "false"),
+            }
+        )
+    enabled = str(raw.get("enabled", True)).lower() not in ("0", "false")
+    return {"enabled": enabled, "total": total, "blocked": blocked, "lists": lists}
+
+
 class OnlineMonitor:
     """Sitzung an der Weboberfläche, nur lesend."""
 
@@ -138,6 +176,33 @@ class OnlineMonitor:
         self._until = 0.0
         self._stats: dict[str, float] = {}
         self._stats_at = 0.0
+        self._dns: dict[str, Any] | None = None
+        self._dns_at = 0.0
+
+    def dns(self) -> dict[str, Any] | None:
+        """DNS-Filter der Box; höchstens einmal je Minute abgefragt, None = nicht vorhanden."""
+        now = time.monotonic()
+        if now < self._dns_at or (self._state == "auth" and now < self._until):
+            return self._dns
+        self._dns_at = now + STATS_EVERY
+        try:
+            for path in ("beta/dnsfilter", "generic/dnsfilter"):
+                try:
+                    self._dns = parse_dns(self._get(path)) | {"ts": time.time()}
+                    return self._dns
+                except MonitorError as err:
+                    if err.state != "unsupported":
+                        raise
+                    failure = err
+            raise failure
+        except (MonitorError, requests.RequestException, ValueError) as err:
+            self._dns = None
+            pause = err.pause if isinstance(err, MonitorError) else PAUSE["unreachable"]
+            self._dns_at = now + pause
+            if isinstance(err, MonitorError) and err.state == "auth":
+                self._state, self._until = "auth", now + pause  # Kontosperre vermeiden
+            _LOGGER.debug("DNS-Filter nicht lesbar: %s", err)
+        return None
 
     def system(self) -> dict[str, float]:
         """Auslastung des Geräts selbst; höchstens einmal je Minute abgefragt."""
@@ -257,10 +322,11 @@ class OnlineMonitor:
                 self._login()
             reply = self._request(
                 "GET",
-                f"{self._base}/api/v0/monitor/online/{path}",
+                f"{self._base}/api/v0/{path}",
                 headers={"Authorization": f"AVM-SID {self._sid}", "Accept": "application/json"},
             )
-            if reply.status_code in (401, 403):
+            # Manche Pfade melden eine abgelaufene Sitzung als 400 mit Code 3001.
+            if reply.status_code in (401, 403) or (reply.status_code == 400 and "3001" in reply.text):
                 self._sid = ""  # Sitzung abgelaufen: einmal neu anmelden
                 if fresh or attempt:
                     raise MonitorError("rights", f"HTTP {reply.status_code}")
@@ -276,7 +342,7 @@ class OnlineMonitor:
         if not self._step:
             step = 5.0
             try:
-                for item in self._get("subsets"):
+                for item in self._get("monitor/online/subsets"):
                     if str(item.get("id")) == "0":
                         step = float(item["sampleInterval"]) / 1000
             except (AttributeError, KeyError, TypeError, ValueError):
@@ -285,7 +351,7 @@ class OnlineMonitor:
                 if err.state != "unsupported":
                     raise
             self._step = step if 1 <= step <= 3600 else 5.0
-        clients, self._cursor = parse_online(self._get("0"), self._step, self._cursor)
+        clients, self._cursor = parse_online(self._get("monitor/online/0"), self._step, self._cursor)
         return clients
 
     def close(self) -> None:

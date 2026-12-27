@@ -33,7 +33,7 @@ Neue Versionen zeigt HACS als Update an. Benötigt wird Home Assistant 2026.3 od
 type: custom:network-dashboard-card
 title: Netzwerk          # optional
 show_clients: true       # optional, Endgeräte im Netzplan
-default_tab: map         # optional: map, list, roam, history, storage
+default_tab: map         # optional: map, list, roam, logs, history, storage
 ```
 
 ## Geräte vorbereiten
@@ -47,6 +47,10 @@ default_tab: map         # optional: map, list, roam, history, storage
 **Internet-Durchsatz je Gerät, auch für WLAN (ab FRITZ!OS 8):** Die FRITZ!Box zeichnet ihn nur für Geräte auf, bei denen das eingeschaltet ist: **Heimnetz → Netzwerk → Gerät bearbeiten → „Internet-Datenraten (Downstream & Upstream) für dieses Gerät speichern“**. Die Karte weist bei jedem Gerät darauf hin, das fehlt. In der Integration ist „Online-Monitor“ ab Werk eingeschaltet. Der Port der Weboberfläche wird automatisch bestimmt und lässt sich im Gerätedialog festlegen.
 
 **CPU, RAM, Temperatur, Energiebedarf** liest die Integration aus der Weboberfläche. Der Energiebedarf ist ein Anteil vom Höchstwert, keine Watt-Angabe.
+
+**DNS-Filter (ab FRITZ!OS 8.50):** Ist er eingeschaltet, zeigt die Karte den Anteil geblockter Anfragen, die Anzahl und die Filterlisten. Nötig sind dieselbe Anmeldung und das Recht „FRITZ!Box-Einstellungen“ wie beim Online-Monitor.
+
+**Protokoll:** Die Ereignisse von FRITZ!Box und FRITZ!Repeater holt die Integration jede Minute selbst ab.
 
 ### FRITZ!Repeater
 
@@ -87,6 +91,26 @@ Kleinere Werte als 512 messen genauer und belasten den Switch stärker. Läuft H
 Diese Switches können nur SNMP v1/v2c mit Lese-Community, keinen Benutzernamen. Im Dialog **SNMP v1/v2c** wählen und die Community aus der Weboberfläche des Switches eintragen. Das Web-Passwort wird nicht gebraucht.
 Antwortet der Switch nicht, Version `1` probieren.
 
+### Protokolle der Switches (Syslog)
+
+1. In den Optionen der Integration **Syslog-Empfang, UDP-Port** auf `514` setzen. Ist der Port belegt, einen anderen wählen; der Switch muss ihn dann ebenfalls einstellen können.
+2. Dem Switch die Adresse von Home Assistant als Syslog-Server nennen.
+
+Aruba-Switch (mit ArubaOS-Switch):
+
+```
+configure
+logging <IP-von-Home-Assistant>
+logging severity info
+write memory
+```
+
+`info` meldet auch Portwechsel. Wer nur Auffälliges sehen will, nimmt `warning`.
+
+HP-Switch: in der Weboberfläche bei den Protokoll-Einstellungen (oft **Diagnostics → Log Configuration**) Syslog einschalten und die Adresse eintragen.
+
+Angenommen werden nur Meldungen von Adressen eingerichteter Geräte, höchstens 300 je Minute und Gerät. Syslog ist unverschlüsselt und nicht gegen gefälschte Absender geschützt. Port 514 gehört deshalb nur ins Heimnetz.
+
 ### Weitere Messwerte und Strom
 
 Jedem Gerät lassen sich Sensoren aus Home Assistant zuordnen: Gerät anklicken, Stiftsymbol, **Messwerte aus Home Assistant**. So kommen etwa CPU und RAM eines NAS oder die Leistung einer Messsteckdose am Switch in die Karte. Kennt Home Assistant das Gerät über seine MAC-Adresse, werden passende Sensoren von selbst übernommen.
@@ -98,6 +122,7 @@ Jedem Gerät lassen sich Sensoren aus Home Assistant zuordnen: Gerät anklicken,
 | Netzplan | Internet, Router, Switches, Repeater, Endgeräte; umschaltbar zwischen Durchsatz, Lokal, Auslastung und Strom |
 | Geräte | Durchsuchbare, sortierbare Liste, auch offline |
 | Roaming | Zeitleiste je WLAN-Gerät und Protokoll der Wechsel |
+| Protokoll | Meldungen aller Geräte; Filter nach Gerät, Auffälligem, Sicherheit und Text (nur Administratoren) |
 | Datenverlauf | Tag, Woche, Monat, Jahr, Gesamt; als Durchsatz, Menge oder Tabelle; bei WLAN-Geräten auch die Verbindungsrate |
 | Speicher | Belegung und Löschen nach Komponente, Datenart und Alter |
 
@@ -110,6 +135,8 @@ Ein Klick auf eine Komponente öffnet ihre Messwerte als Kacheln. Ein Klick auf 
 - **Lokale Rate:** sFlow sieht nur Verkehr, der durch den Switch läuft. Reden zwei WLAN-Geräte am selben Access Point miteinander, sieht das niemand. Verkehr mit der FRITZ!Box selbst (etwa deren Netzwerkspeicher) zählt nicht als lokal. Es ist eine Hochrechnung: kleine Datenmengen sind ungenau. Ohne sFlow gibt es die lokale Rate nur für Kabelgeräte mit eigenem Switch-Port und aufgezeichnetem Internet-Durchsatz, als Differenz beider Werte.
 - **Auslastung und Strom:** Was ein Gerät nicht meldet, fehlt. Einfache Switches liefern oft weder CPU noch RAM. Die eigene Leistungsaufnahme von Router und Switch misst nur eine Steckdose; vom Switch kommt allein die PoE-Leistung je Port.
 - **Kabelgeräte:** Der gesamte Durchsatz ist der Portzähler des Switches. Er wird einem Gerät nur zugeordnet, wenn es allein am Port hängt. Geräte direkt an der FRITZ!Box haben keinen eigenen Zähler, für sie gibt es nur den Internet-Durchsatz.
+- **DNS-Filter:** Die Schnittstelle ist nicht dokumentiert. Die FRITZ!Box nennt nur Summen seit ihrem Neustart, nicht welche Adressen oder Geräte betroffen waren.
+- **Sicherheit im Protokoll:** Hervorgehoben werden gescheiterte Anmeldungen, Verstöße gegen Port-Sicherheit und neue Geräte im Netz, erkannt am Text der Meldung. Das ersetzt keine Angriffserkennung. Abgewehrte Zugriffe der Firewall meldet die FRITZ!Box nicht. Handys mit wechselnder MAC-Adresse erscheinen als neue Geräte.
 - **Verlauf und Anmeldungen** beginnen mit der Einrichtung. Während Home Assistant aus ist, wird nichts erfasst.
 - **Roaming** wird bei jeder Abfrage erkannt (Standard: 30 Sekunden). Kürzere Wechsel dazwischen fehlen.
 - **32-Bit-Zähler:** Einfache Switches und der LAN-Zähler der FRITZ!-Geräte laufen bei 1 Gbit/s nach rund 34 Sekunden über. Das Abfrageintervall dafür bei höchstens 30 Sekunden lassen.
@@ -117,7 +144,7 @@ Ein Klick auf eine Komponente öffnet ihre Messwerte als Kacheln. Ein Klick auf 
 
 ## Speicher
 
-Der Verlauf liegt in `/config/network_dashboard.db`. Aufbewahrung und Größengrenze stehen in den Optionen der Integration (Standard: 5-Minuten-Werte 14 Tage, Stundenwerte 400 Tage, Tageswerte unbegrenzt, höchstens 250 MB). Beim Erreichen der Grenze fallen zuerst die ältesten Feinwerte weg.
+Der Verlauf liegt in `/config/network_dashboard.db`. Aufbewahrung und Größengrenze stehen in den Optionen der Integration (Standard: 5-Minuten-Werte 14 Tage, Stundenwerte 400 Tage, Tageswerte unbegrenzt, Protokolle 30 Tage, höchstens 250 MB). Beim Erreichen der Grenze fallen zuerst die ältesten Feinwerte weg.
 Löschen geht auch per Aktion `network_dashboard.purge_history`.
 
 Zugangsdaten speichert Home Assistant wie bei jeder Integration unverschlüsselt in `/config/.storage`. Die Karte bekommt sie nie zu sehen.

@@ -1,7 +1,7 @@
 """Konstanten."""
 
 DOMAIN = "network_dashboard"
-VERSION = "1.2.1"
+VERSION = "1.3.0"
 CARD_URL = f"/{DOMAIN}/network-dashboard-card.js"
 DB_FILE = f"{DOMAIN}.db"
 SUBENTRY_DEVICE = "device"
@@ -27,6 +27,8 @@ CONF_KEEP_1D = "keep_1d_days"
 CONF_KEEP_EVENTS = "keep_events_days"
 CONF_MAX_MB = "max_mb"
 CONF_SFLOW = "sflow_port"
+CONF_KEEP_LOGS = "keep_logs_days"
+CONF_SYSLOG = "syslog_port"
 
 DEFAULTS = {
     CONF_INTERVAL: 30,
@@ -36,6 +38,8 @@ DEFAULTS = {
     CONF_KEEP_EVENTS: 365,
     CONF_MAX_MB: 250,
     CONF_SFLOW: 0,
+    CONF_KEEP_LOGS: 30,
+    CONF_SYSLOG: 0,
 }
 
 # Messwerte neben dem Durchsatz: %, %, %, °C, W, % vom Höchstbedarf

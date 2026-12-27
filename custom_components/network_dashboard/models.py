@@ -67,5 +67,8 @@ class DeviceData:
     mesh: dict[str, Any] | None = None  # siehe fritz.parse_mesh
     monitor: dict[str, Any] | None = None  # siehe monitor.OnlineMonitor.poll
     hosts: list[dict[str, Any]] | None = None
+    log: str | None = None  # Ereignisliste im Rohformat, siehe logs.parse_fritz
+    log_denied: bool = False
+    dns: dict[str, Any] | None = None  # siehe monitor.parse_dns
     stats: dict[str, float] = field(default_factory=dict)  # siehe const.METRICS
     warnings: list[str] = field(default_factory=list)

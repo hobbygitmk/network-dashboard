@@ -22,6 +22,9 @@ from .monitor import OnlineMonitor
 
 _LOGGER = logging.getLogger(__name__)
 TIMEOUT = 15
+LOG_EVERY = 60
+LOG_PAUSE = 3600
+LOG_MAX = 2_000_000
 
 
 def _int(value: Any) -> int | None:
@@ -163,6 +166,8 @@ class FritzDriver:
         self._fc: FritzConnection | None = None
         self._unsupported: set[tuple[str, str]] = set()
         self._monitor: OnlineMonitor | None = None
+        self._log_at = 0.0
+        self._log_denied = False
 
     def _connect(self) -> FritzConnection:
         if self._fc is None:
@@ -273,14 +278,48 @@ class FritzDriver:
             except (FritzConnectionException, RequestException, ValueError, KeyError) as err:
                 # Mesh-Repeater liefern die Topologie nicht selbst.
                 _LOGGER.debug("%s: keine Mesh-Daten: %s", self._cfg["host"], err)
+        if self._cfg.get("logs"):
+            data.log = self._log()
+            data.log_denied = self._log_denied
         # Als Letztes, sonst gingen Messpunkte bei einem Fehler davor verloren.
         if self._cfg.get(CONF_MONITOR, True):
             if self._monitor is None:
                 self._monitor = self._make_monitor()
             if data.wan:  # nur der Router mit Internetzugang führt einen Online-Monitor
                 data.monitor = self._monitor.poll()
+                data.dns = self._monitor.dns()
             data.stats = self._monitor.system()
         return data
+
+    def _log(self) -> str | None:
+        """Ereignisliste; None = nichts Neues abgefragt. Fehler stören die Abfrage nicht."""
+        now = time.monotonic()
+        if now < self._log_at:
+            return None
+        self._log_at = now + LOG_EVERY
+        try:
+            path = self._call("DeviceInfo1", "X_AVM-DE_GetDeviceLogPath").get("NewDeviceLogPath")
+            if path and str(path).startswith("/"):
+                reply = self._fc.session.get(
+                    f"{self._fc.address}:{self._fc.port}{path}", timeout=TIMEOUT, allow_redirects=False
+                )
+                raw = reply.content
+                if reply.status_code == 200 and b"<" in raw[:200] and len(raw) < LOG_MAX:
+                    self._log_denied = False
+                    # Ohne Zeichensatz im Kopf rät requests falsch, Umlaute gingen verloren.
+                    try:
+                        return raw.decode("utf-8-sig")
+                    except UnicodeDecodeError:
+                        return raw.decode("cp1252", "replace")
+            text = self._call("DeviceInfo1", "GetDeviceLog").get("NewDeviceLog")
+            self._log_denied = False
+            return str(text)[:LOG_MAX] if text else None
+        except (FritzAuthorizationError, FritzSecurityError):
+            self._log_denied = True
+            self._log_at = now + LOG_PAUSE
+        except (FritzConnectionException, RequestException) as err:
+            _LOGGER.debug("%s: Ereignisse nicht lesbar: %s", self._cfg["host"], err)
+        return None
 
     def _make_monitor(self) -> OnlineMonitor:
         tls = bool(self._cfg.get("ssl"))

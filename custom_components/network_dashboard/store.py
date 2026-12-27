@@ -12,10 +12,12 @@ import os
 import shutil
 import sqlite3
 import threading
+import time
 from typing import Any
 
 TIERS = {"t5m": 300, "t1h": 3600, "t1d": 86400}
 PERIODS = ("day", "week", "month", "year", "total")
+MAX_LOGS = 100_000
 
 SCHEMA = "".join(
     f"""
@@ -36,6 +38,12 @@ CREATE TABLE IF NOT EXISTS events (
   ap TEXT, band TEXT, prev_ap TEXT, prev_band TEXT);
 CREATE INDEX IF NOT EXISTS events_mac ON events (mac, ts);
 CREATE INDEX IF NOT EXISTS events_ts ON events (ts);
+CREATE TABLE IF NOT EXISTS logs (
+  id INTEGER PRIMARY KEY, uid TEXT UNIQUE NOT NULL, ts INTEGER NOT NULL, device TEXT NOT NULL,
+  level TEXT NOT NULL, security INTEGER NOT NULL, grp TEXT NOT NULL, text TEXT NOT NULL, count INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS logs_ts ON logs (ts);
+CREATE INDEX IF NOT EXISTS logs_device ON logs (device, ts);
+CREATE TABLE IF NOT EXISTS log_marks (device TEXT PRIMARY KEY, ts INTEGER NOT NULL);
 """
 
 CLIENT_FIELDS = (
@@ -133,7 +141,64 @@ class Store:
                 list(events),
             )
 
+    def write_logs(self, rows: Iterable[dict[str, Any]]) -> None:
+        """Meldungen speichern; Wiederholungen erhöhen nur den Zähler."""
+        with self._lock, self.db as db:
+            db.executemany(
+                "INSERT INTO logs (uid, ts, device, level, security, grp, text, count) "
+                "VALUES (:uid, :ts, :device, :level, :security, :grp, :text, :count) "
+                "ON CONFLICT (uid) DO UPDATE SET ts=max(ts, excluded.ts), count=CASE "
+                "WHEN :add THEN count+excluded.count ELSE max(count, excluded.count) END",
+                list(rows),
+            )
+
     # ----------------------------------------------------------------- Lesen
+
+    def log_marks(self) -> dict[str, int]:
+        """Bis wann Meldungen gelöscht wurden; Geräte liefern sie sonst erneut."""
+        with self._lock:
+            return {r["device"]: r["ts"] for r in self.db.execute("SELECT * FROM log_marks")}
+
+    def logs(
+        self,
+        *,
+        device: str | None = None,
+        level: str = "all",
+        query: str = "",
+        before: tuple[int, int] | None = None,
+        limit: int = 100,
+    ) -> dict[str, Any]:
+        """Meldungen, neueste zuerst; before = (ts, id) der letzten gezeigten Zeile."""
+        base, args = "1", []
+        if device is not None:
+            base, args = "device = ?", [device]
+        where, values = base, list(args)
+        kinds = {"warn": " AND level != 'info'", "security": " AND security = 1"}
+        where += kinds.get(level, "")
+        for word in query.split()[:8]:
+            word = word.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+            where += " AND (text LIKE ? ESCAPE '\\' OR grp LIKE ? ESCAPE '\\')"
+            values += [f"%{word}%"] * 2
+        if before:
+            where += " AND (ts < ? OR (ts = ? AND id < ?))"
+            values += [before[0], before[0], before[1]]
+        with self._lock:
+            rows = self.db.execute(
+                "SELECT id, ts, device, level, security, grp, text, count FROM logs "
+                f"WHERE {where} ORDER BY ts DESC, id DESC LIMIT ?",
+                [*values, limit + 1],
+            ).fetchall()
+            day = self.db.execute(
+                "SELECT coalesce(sum(count), 0) AS n, coalesce(sum(CASE WHEN level != 'info' THEN count END), 0) "
+                "AS warn, coalesce(sum(CASE WHEN security THEN count END), 0) AS security "
+                f"FROM logs WHERE {base} AND ts >= ?",
+                [*args, int(time.time()) - 86400],
+            ).fetchone()
+        return {
+            "rows": [dict(r) for r in rows[:limit]],
+            "more": len(rows) > limit,
+            "day": {"all": day["n"], "warn": day["warn"], "security": day["security"]},
+        }
 
     def clients(self) -> dict[str, dict[str, Any]]:
         """Alle bekannten Teilnehmer."""
@@ -279,7 +344,7 @@ class Store:
                 "free": shutil.disk_usage(os.path.dirname(self._path) or ".").free,
                 "tiers": {},
             }
-            for table in (*TIERS, "events"):
+            for table in (*TIERS, "events", "logs"):
                 row = self.db.execute(
                     f"SELECT count(*) AS n, min(ts) AS oldest FROM {table}"
                 ).fetchone()
@@ -293,15 +358,17 @@ class Store:
         prefixes: list[str] | None = None,
         tiers: list[str] | None = None,
         mac: str | None = None,
+        device: str | None = None,
     ) -> None:
         """Verlauf löschen.
 
         before: nur Werte vor diesem Zeitpunkt; None = alles.
         prefixes: nur Reihen, deren Schlüssel so beginnt; None = alle Reihen.
-        tiers: Teilmenge aus t5m, t1h, t1d, events; None = alle.
+        tiers: Teilmenge aus t5m, t1h, t1d, events, logs; None = alle.
         mac: Ereignisse nur dieses Geräts.
+        device: Meldungen nur dieses Geräts.
         """
-        chosen = set(tiers) if tiers is not None else {*TIERS, "events"}
+        chosen = set(tiers) if tiers is not None else {*TIERS, "events", "logs"}
         limit = before if before is not None else 1 << 62
         with self._lock:
             with self.db as db:
@@ -328,6 +395,14 @@ class Store:
                         db.execute(
                             "DELETE FROM clients WHERE online = 0 AND last_seen < ?", (limit,)
                         )
+                if "logs" in chosen and (prefixes is None or device):
+                    where, args = (" AND device = ?", [device]) if device else ("", [])
+                    db.execute(f"DELETE FROM logs WHERE ts < ?{where}", [limit, *args])
+                    db.execute(
+                        "INSERT INTO log_marks VALUES (?, ?) ON CONFLICT (device) "
+                        "DO UPDATE SET ts=max(ts, excluded.ts)",
+                        (device or "*", min(limit, int(time.time()) + 1)),
+                    )
             self._shrink()
 
     def _shrink(self) -> None:
@@ -343,6 +418,12 @@ class Store:
         for tier, days in keep.items():
             if days > 0:
                 self.purge(before=now - days * 86400, tiers=[tier])
+        with self._lock:
+            extra = self.db.execute(
+                "SELECT ts FROM logs ORDER BY ts DESC LIMIT 1 OFFSET ?", (MAX_LOGS,)
+            ).fetchone()
+        if extra:
+            self.purge(before=extra["ts"] + 1, tiers=["logs"])
         trimmed = False
         if max_bytes <= 0:
             return trimmed
