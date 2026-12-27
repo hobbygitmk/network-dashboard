@@ -1,0 +1,163 @@
+{
+  "title": "Netzwerk-Dashboard",
+  "config": {
+    "step": {
+      "user": {
+        "title": "Netzwerk-Dashboard einrichten",
+        "description": "Nach dem Anlegen fügst du Router, Repeater und Switches über „Gerät hinzufügen“ hinzu."
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "Bereits eingerichtet."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Abfrage und Speicher",
+        "data": {
+          "interval": "Abfrage alle",
+          "keep_5m_days": "5-Minuten-Werte behalten",
+          "keep_1h_days": "Stundenwerte behalten",
+          "keep_1d_days": "Tageswerte behalten",
+          "keep_events_days": "Anmeldungen und Roaming behalten",
+          "max_mb": "Größengrenze für den Verlauf",
+          "sflow_port": "sFlow-Empfang, UDP-Port"
+        },
+        "data_description": {
+          "keep_1d_days": "0 = unbegrenzt",
+          "max_mb": "0 = keine Grenze. Darüber werden zuerst die ältesten 5-Minuten-, dann Stundenwerte gelöscht. Tageswerte bleiben.",
+          "sflow_port": "0 = aus, üblich ist 6343. Damit misst ein Switch mit sFlow den lokalen Datenverkehr je Gerät, auch für WLAN."
+        }
+      }
+    }
+  },
+  "config_subentries": {
+    "device": {
+      "entry_type": "Gerät",
+      "initiate_flow": {
+        "user": "Gerät hinzufügen",
+        "reconfigure": "Gerät ändern"
+      },
+      "step": {
+        "user": {
+          "title": "Wie ist das Gerät erreichbar?",
+          "menu_options": {
+            "fritz_existing": "FRITZ!: Zugang aus FRITZ!Box Tools übernehmen",
+            "fritz": "FRITZ!Box oder FRITZ!Repeater",
+            "snmp": "Switch mit SNMP v1/v2c (Community)",
+            "snmpv3": "Switch mit SNMPv3 (Benutzername und Passwort)"
+          }
+        },
+        "fritz_existing": {
+          "title": "Vorhandenen FRITZ!-Zugang nutzen",
+          "data": {
+            "name": "Name (leer = vom Gerät)",
+            "fritz_entry": "Eintrag in FRITZ!Box Tools",
+            "role": "Rolle",
+            "online_monitor": "Werte der Weboberfläche lesen (Internet-Durchsatz je Gerät, CPU, RAM, Temperatur)",
+            "web_port": "Port der Weboberfläche"
+          },
+          "data_description": {
+            "online_monitor": "Der Internet-Durchsatz braucht FRITZ!OS 8 und in der FRITZ!Box je Gerät „Internet-Datenraten speichern“.",
+            "web_port": "0 = automatisch"
+          }
+        },
+        "fritz": {
+          "title": "FRITZ!",
+          "data": {
+            "name": "Name (leer = vom Gerät)",
+            "host": "IP-Adresse oder Hostname",
+            "role": "Rolle",
+            "port": "Port",
+            "username": "Benutzername",
+            "password": "Passwort",
+            "ssl": "Verschlüsselt verbinden (TLS)",
+            "online_monitor": "Werte der Weboberfläche lesen (Internet-Durchsatz je Gerät, CPU, RAM, Temperatur)",
+            "web_port": "Port der Weboberfläche"
+          },
+          "data_description": {
+            "username": "Benutzer mit dem Recht „FRITZ!Box-Einstellungen“. Beim Repeater leer lassen, wenn er nur ein Passwort hat.",
+            "password": "Beim Ändern leer lassen, um den gespeicherten Wert zu behalten.",
+            "port": "0 = Standard",
+            "online_monitor": "Der Internet-Durchsatz braucht FRITZ!OS 8 und in der FRITZ!Box je Gerät „Internet-Datenraten speichern“.",
+            "web_port": "0 = automatisch"
+          }
+        },
+        "snmp": {
+          "title": "SNMP v1/v2c",
+          "description": "SNMP muss auf dem Switch eingeschaltet sein.",
+          "data": {
+            "name": "Name (leer = vom Gerät)",
+            "host": "IP-Adresse oder Hostname",
+            "role": "Rolle",
+            "port": "Port",
+            "community": "Community",
+            "version": "Version"
+          },
+          "data_description": {
+            "community": "Leer = public. Beim Ändern leer lassen, um den gespeicherten Wert zu behalten."
+          }
+        },
+        "snmpv3": {
+          "title": "SNMPv3",
+          "description": "Der SNMPv3-Benutzer wird auf dem Switch angelegt. Er ist nicht das Web-Login.",
+          "data": {
+            "name": "Name (leer = vom Gerät)",
+            "host": "IP-Adresse oder Hostname",
+            "role": "Rolle",
+            "port": "Port",
+            "username": "Benutzername",
+            "password": "Passwort (Authentifizierung)",
+            "auth_protocol": "Authentifizierung",
+            "priv_password": "Passwort (Verschlüsselung)",
+            "priv_protocol": "Verschlüsselung"
+          },
+          "data_description": {
+            "password": "Beim Ändern leer lassen, um den gespeicherten Wert zu behalten.",
+            "priv_password": "Beim Ändern leer lassen, um den gespeicherten Wert zu behalten."
+          }
+        }
+      },
+      "error": {
+        "cannot_connect": "Keine Verbindung: {error}",
+        "invalid_auth": "Anmeldung abgelehnt: {error}",
+        "already_configured": "Diese Adresse ist schon eingerichtet.",
+        "unknown": "Unerwarteter Fehler, Details im Protokoll."
+      },
+      "abort": {
+        "reconfigure_successful": "Gerät geändert."
+      }
+    }
+  },
+  "selector": {
+    "role": {
+      "options": {
+        "auto": "Automatisch erkennen",
+        "gateway": "Router/Gateway",
+        "switch": "Switch",
+        "ap": "Repeater/Access Point"
+      }
+    },
+    "priv": {
+      "options": {
+        "aes": "AES-128",
+        "aes256": "AES-256",
+        "des": "DES",
+        "none": "Keine"
+      }
+    }
+  },
+  "services": {
+    "purge_history": {
+      "name": "Verlauf löschen",
+      "description": "Löscht gespeicherte Durchsatzwerte, Anmeldungen und Roaming.",
+      "fields": {
+        "older_than_days": {
+          "name": "Älter als",
+          "description": "0 löscht den gesamten Verlauf."
+        }
+      }
+    }
+  }
+}

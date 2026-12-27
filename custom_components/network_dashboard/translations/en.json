@@ -1,0 +1,163 @@
+{
+  "title": "Network dashboard",
+  "config": {
+    "step": {
+      "user": {
+        "title": "Set up network dashboard",
+        "description": "After setup, add routers, repeaters and switches with “Add device”."
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "Already configured."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Polling and storage",
+        "data": {
+          "interval": "Poll every",
+          "keep_5m_days": "Keep 5-minute values",
+          "keep_1h_days": "Keep hourly values",
+          "keep_1d_days": "Keep daily values",
+          "keep_events_days": "Keep logins and roaming",
+          "max_mb": "History size limit",
+          "sflow_port": "sFlow receiver, UDP port"
+        },
+        "data_description": {
+          "keep_1d_days": "0 = unlimited",
+          "max_mb": "0 = no limit. Above it, the oldest 5-minute values go first, then hourly values. Daily values stay.",
+          "sflow_port": "0 = off, 6343 is common. Lets a switch with sFlow measure local traffic per device, including Wi-Fi."
+        }
+      }
+    }
+  },
+  "config_subentries": {
+    "device": {
+      "entry_type": "Device",
+      "initiate_flow": {
+        "user": "Add device",
+        "reconfigure": "Edit device"
+      },
+      "step": {
+        "user": {
+          "title": "How is the device reached?",
+          "menu_options": {
+            "fritz_existing": "FRITZ!: reuse access from FRITZ!Box Tools",
+            "fritz": "FRITZ!Box or FRITZ!Repeater",
+            "snmp": "Switch with SNMP v1/v2c (community)",
+            "snmpv3": "Switch with SNMPv3 (user name and password)"
+          }
+        },
+        "fritz_existing": {
+          "title": "Use existing FRITZ! access",
+          "data": {
+            "name": "Name (empty = from device)",
+            "fritz_entry": "FRITZ!Box Tools entry",
+            "role": "Role",
+            "online_monitor": "Read web interface values (internet throughput per device, CPU, RAM, temperature)",
+            "web_port": "Web interface port"
+          },
+          "data_description": {
+            "online_monitor": "Internet throughput needs FRITZ!OS 8 and saving of internet data rates enabled per device in the FRITZ!Box.",
+            "web_port": "0 = automatic"
+          }
+        },
+        "fritz": {
+          "title": "FRITZ!",
+          "data": {
+            "name": "Name (empty = from device)",
+            "host": "IP address or host name",
+            "role": "Role",
+            "port": "Port",
+            "username": "User name",
+            "password": "Password",
+            "ssl": "Use TLS",
+            "online_monitor": "Read web interface values (internet throughput per device, CPU, RAM, temperature)",
+            "web_port": "Web interface port"
+          },
+          "data_description": {
+            "username": "User with the right to change FRITZ!Box settings. Leave empty for repeaters that only have a password.",
+            "password": "Leave empty when editing to keep the stored value.",
+            "port": "0 = default",
+            "online_monitor": "Internet throughput needs FRITZ!OS 8 and saving of internet data rates enabled per device in the FRITZ!Box.",
+            "web_port": "0 = automatic"
+          }
+        },
+        "snmp": {
+          "title": "SNMP v1/v2c",
+          "description": "SNMP must be enabled on the switch.",
+          "data": {
+            "name": "Name (empty = from device)",
+            "host": "IP address or host name",
+            "role": "Role",
+            "port": "Port",
+            "community": "Community",
+            "version": "Version"
+          },
+          "data_description": {
+            "community": "Empty = public. Leave empty when editing to keep the stored value."
+          }
+        },
+        "snmpv3": {
+          "title": "SNMPv3",
+          "description": "The SNMPv3 user is created on the switch. It is not the web login.",
+          "data": {
+            "name": "Name (empty = from device)",
+            "host": "IP address or host name",
+            "role": "Role",
+            "port": "Port",
+            "username": "User name",
+            "password": "Password (authentication)",
+            "auth_protocol": "Authentication",
+            "priv_password": "Password (privacy)",
+            "priv_protocol": "Privacy"
+          },
+          "data_description": {
+            "password": "Leave empty when editing to keep the stored value.",
+            "priv_password": "Leave empty when editing to keep the stored value."
+          }
+        }
+      },
+      "error": {
+        "cannot_connect": "Cannot connect: {error}",
+        "invalid_auth": "Login rejected: {error}",
+        "already_configured": "This address is already configured.",
+        "unknown": "Unexpected error, see log."
+      },
+      "abort": {
+        "reconfigure_successful": "Device updated."
+      }
+    }
+  },
+  "selector": {
+    "role": {
+      "options": {
+        "auto": "Detect",
+        "gateway": "Router/gateway",
+        "switch": "Switch",
+        "ap": "Repeater/access point"
+      }
+    },
+    "priv": {
+      "options": {
+        "aes": "AES-128",
+        "aes256": "AES-256",
+        "des": "DES",
+        "none": "None"
+      }
+    }
+  },
+  "services": {
+    "purge_history": {
+      "name": "Purge history",
+      "description": "Deletes stored throughput, logins and roaming.",
+      "fields": {
+        "older_than_days": {
+          "name": "Older than",
+          "description": "0 deletes the entire history."
+        }
+      }
+    }
+  }
+}

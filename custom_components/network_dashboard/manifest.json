@@ -1,0 +1,16 @@
+{
+  "domain": "network_dashboard",
+  "name": "Netzwerk-Dashboard",
+  "after_dependencies": ["fritz"],
+  "codeowners": ["@hobbygitmk"],
+  "config_flow": true,
+  "dependencies": ["frontend", "http", "websocket_api"],
+  "documentation": "https://github.com/hobbygitmk/network-dashboard",
+  "integration_type": "hub",
+  "iot_class": "local_polling",
+  "issue_tracker": "https://github.com/hobbygitmk/network-dashboard/issues",
+  "loggers": ["fritzconnection", "pysnmp"],
+  "requirements": ["fritzconnection>=1.15.0", "pysnmp>=7.1.21"],
+  "single_config_entry": true,
+  "version": "1.2.0"
+}
