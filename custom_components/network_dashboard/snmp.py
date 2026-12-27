@@ -51,6 +51,14 @@ PRIV = {
     "des": usmDESPrivProtocol,
 }
 
+# Meldungen von pysnmp -> Schlüssel im Formular, Klartext fürs Protokoll
+V3_ERRORS = (
+    ("ciphertext is broken", "snmp_priv", "SNMPv3: Verschlüsselung passt nicht zum Switch"),
+    ("wrong snmp pdu digest", "snmp_auth", "SNMPv3: Authentifizierung passt nicht zum Switch"),
+    ("unknown usm user", "snmp_user", "SNMPv3: Benutzer auf dem Switch unbekannt"),
+    ("unsupported snmp security level", "snmp_level", "SNMPv3: Sicherheitsstufe passt nicht zum Switch"),
+)
+
 SYS = "1.3.6.1.2.1.1"
 IF = "1.3.6.1.2.1.2.2.1"
 IFX = "1.3.6.1.2.1.31.1.1.1"
@@ -147,6 +155,9 @@ class SnmpDriver:
     def _raise(self, indication: Any) -> None:
         text = str(indication)
         low = text.lower()
+        for words, key, message in V3_ERRORS:
+            if words in low:
+                raise DriverAuthError(message, key)
         if any(w in low for w in ("digest", "user", "security", "authoriz", "decrypt")):
             raise DriverAuthError(text)
         raise DriverError(text)

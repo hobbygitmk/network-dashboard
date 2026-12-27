@@ -229,7 +229,7 @@ class DeviceFlow(ConfigSubentryFlow):
                 return {}, "", await self.hass.async_add_executor_job(driver.probe)
             return {}, "", await driver.probe()
         except DriverAuthError as err:
-            return {"base": "invalid_auth"}, str(err), {}
+            return {"base": err.key}, str(err), {}
         except DriverError as err:
             return {"base": "cannot_connect"}, str(err), {}
         except Exception:

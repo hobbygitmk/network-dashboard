@@ -65,6 +65,7 @@ write memory
 ```
 
 Im Dialog **SNMPv3**, Authentifizierung `SHA`, Verschlüsselung `AES-128` wählen.
+Die Verfahren im Dialog müssen zu denen des Benutzers auf dem Switch passen. Anzeigen lassen sie sich dort mit `show snmpv3 user`.
 Ab Werk ist oft die Community `public` mit Schreibrecht eingerichtet (prüfen mit `show snmp-server`). Wird sie nicht gebraucht: `no snmp-server community public`.
 
 **Lokale Datenrate je Gerät, auch für WLAN (sFlow):** Der Switch schickt Stichproben der Pakete an Home Assistant, die Integration rechnet sie je MAC-Adresse hoch.

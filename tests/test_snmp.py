@@ -5,6 +5,7 @@ from pathlib import Path
 import subprocess
 import sys
 
+from nd.models import DriverAuthError
 from nd.snmp import SnmpDriver
 import pytest
 import sim
@@ -16,6 +17,14 @@ def simulator():
     )
     process.stdout.readline()
     return process
+
+
+@pytest.fixture(scope="module")
+def v3_switch():
+    process = simulator()
+    yield
+    process.terminate()
+    process.wait()
 
 
 @pytest.mark.parametrize("v3", [True, False])
@@ -53,6 +62,37 @@ def test_poll_and_recover(v3):
         finally:
             process.terminate()
             process.wait()
+            await driver.close()
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize(
+    ("change", "key"),
+    [
+        ({}, None),
+        ({"username": sim.V3_DES, "priv_protocol": "des"}, None),
+        ({"username": sim.V3_DES}, "snmp_priv"),
+        ({"priv_password": "falsch-falsch"}, "snmp_priv"),
+        ({"password": "falsch-falsch"}, "snmp_auth"),
+        ({"username": "unbekannt"}, "snmp_user"),
+        ({"priv_protocol": "none"}, "snmp_level"),
+    ],
+)
+def test_v3_login(v3_switch, change, key):
+    async def run():
+        loop = asyncio.get_running_loop()
+        config = {"host": "127.0.0.1", "version": "3", "port": sim.POE_PORT, "username": sim.V3_USER,
+                  "password": sim.V3_AUTH, "priv_password": sim.V3_PRIV, "priv_protocol": "aes", **change}  # fmt: skip
+        driver = SnmpDriver(lambda f, *a: loop.run_in_executor(None, f, *a), config)
+        try:
+            if key is None:
+                await driver.probe()
+                return
+            with pytest.raises(DriverAuthError) as err:
+                await driver.probe()
+            assert err.value.key == key
+        finally:
             await driver.close()
 
     asyncio.run(run())

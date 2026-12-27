@@ -12,7 +12,11 @@ class DriverError(Exception):
 
 
 class DriverAuthError(DriverError):
-    """Anmeldung abgelehnt."""
+    """Anmeldung abgelehnt; key wählt die Meldung im Formular."""
+
+    def __init__(self, text: str, key: str = "invalid_auth") -> None:
+        super().__init__(text)
+        self.key = key
 
 
 def norm_mac(value: Any) -> str | None:

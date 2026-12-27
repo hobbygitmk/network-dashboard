@@ -31,6 +31,7 @@ SMALL_PORT, POE_PORT = 16101, 16102
 SFLOW_PORT = 16343  # dorthin schickt der simulierte Switch seine Stichproben
 USER, PASSWORD = "test-user", "test-pass"
 V3_USER, V3_AUTH, V3_PRIV = "monitor", "test-auth-1", "test-priv-1"
+V3_DES = "monitor-des"  # gleiche Passwörter, aber DES
 START = time.time()
 
 BOX = "02:00:00:00:00:01"
@@ -485,6 +486,8 @@ def make_switch(small: bool, port: int) -> engine.SnmpEngine:
     else:
         config.add_v3_user(eng, V3_USER, config.USM_AUTH_HMAC96_SHA, V3_AUTH, config.USM_PRIV_CFB128_AES, V3_PRIV)
         config.add_vacm_user(eng, 3, V3_USER, "authPriv", (1,), ())
+        config.add_v3_user(eng, V3_DES, config.USM_AUTH_HMAC96_SHA, V3_AUTH, config.USM_PRIV_CBC56_DES, V3_PRIV)
+        config.add_vacm_user(eng, 3, V3_DES, "authPriv", (1,), ())
     ctx = context.SnmpContext(eng)
     ctx.unregister_context_name(v2c.OctetString(b""))
     ctx.register_context_name(v2c.OctetString(b""), Table(small))

@@ -122,6 +122,10 @@
       "error": {
         "cannot_connect": "Cannot connect: {error}",
         "invalid_auth": "Login rejected: {error}",
+        "snmp_priv": "User and authentication are correct, the encryption is not. Choose another method (many switches use DES instead of AES) or check the encryption password.",
+        "snmp_auth": "The user is known, but the authentication does not match. Check the password and the method (SHA or MD5).",
+        "snmp_user": "The switch does not know this SNMPv3 user. It is created on the switch and is not the web login.",
+        "snmp_level": "The switch requires a different security level for this user. Check whether authentication and encryption must be set.",
         "already_configured": "This address is already configured.",
         "unknown": "Unexpected error, see log."
       },

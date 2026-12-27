@@ -122,6 +122,10 @@
       "error": {
         "cannot_connect": "Keine Verbindung: {error}",
         "invalid_auth": "Anmeldung abgelehnt: {error}",
+        "snmp_priv": "Benutzer und Authentifizierung stimmen, die Verschlüsselung nicht. Bitte anderes Verfahren wählen (viele Switches nutzen DES statt AES) oder das Verschlüsselungs-Passwort prüfen.",
+        "snmp_auth": "Der Benutzer ist bekannt, die Authentifizierung passt nicht. Bitte Passwort und Verfahren (SHA oder MD5) prüfen.",
+        "snmp_user": "Der Switch kennt diesen SNMPv3-Benutzer nicht. Er wird auf dem Switch angelegt und ist nicht das Web-Login.",
+        "snmp_level": "Der Switch verlangt für diesen Benutzer eine andere Sicherheitsstufe. Bitte prüfen, ob Authentifizierung und Verschlüsselung eingetragen sein müssen.",
         "already_configured": "Diese Adresse ist schon eingerichtet.",
         "unknown": "Unerwarteter Fehler, Details im Protokoll."
       },

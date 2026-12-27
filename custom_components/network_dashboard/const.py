@@ -1,7 +1,7 @@
 """Konstanten."""
 
 DOMAIN = "network_dashboard"
-VERSION = "1.2.0"
+VERSION = "1.2.1"
 CARD_URL = f"/{DOMAIN}/network-dashboard-card.js"
 DB_FILE = f"{DOMAIN}.db"
 SUBENTRY_DEVICE = "device"
